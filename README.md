@@ -3,9 +3,10 @@
 Bot do Telegram, de uso pessoal, para gerenciar uma conta [Real-Debrid](https://real-debrid.com/): adiciona torrents e magnets, consulta e limpa a
 biblioteca e gera links diretos e de streaming.
 
-O diferencial é o tratamento de ROMs de Nintendo Switch: quando um torrent contém apenas arquivos `nsp`, `nsz`, `xci` ou `xcz`, o bot o adiciona **uma vez
-por arquivo**, cada cópia com um único arquivo selecionado. Assim o Real-Debrid não empacota a seleção em RAR e cada jogo fica acessível individualmente
-(por exemplo, para uma loja [Tinfoil](https://tinfoil.io/)).
+O diferencial é o tratamento de pacotes de jogos: quando um torrent contém apenas ROMs de Nintendo Switch (`nsp`, `nsz`, `xci`, `xcz`) ou arquivos `pkg`/`fpkg`,
+o bot o adiciona **uma vez por arquivo**, cada cópia com um único arquivo selecionado. Assim o Real-Debrid não empacota a seleção em RAR e cada jogo fica
+acessível individualmente (por exemplo, para uma loja [Tinfoil](https://tinfoil.io/), que continua exibindo só as ROMs de Switch). O `/clean_nsw` também
+considera apenas as ROMs de Switch, não os `pkg`/`fpkg`.
 
 ## Funcionalidades
 

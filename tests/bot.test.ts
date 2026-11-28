@@ -504,10 +504,11 @@ test('deletes only torrents that contain Switch ROMs', async () => {
 	const bot = await startBot();
 	bot.realDebrid.seedTorrent({ id: 'A', filename: 'Game', files: [torrentFile(1, '/readme.txt'), torrentFile(2, '/Game.XCZ')] });
 	bot.realDebrid.seedTorrent({ id: 'B', filename: 'Movie', files: [torrentFile(1, '/Movie.mkv')] });
+	bot.realDebrid.seedTorrent({ id: 'C', filename: 'PlayStation', files: [torrentFile(1, '/Game.pkg')] });
 
 	await bot.sendText('/clean_nsw');
 
-	assert.deepStrictEqual([...bot.realDebrid.torrents.keys()], ['B']);
+	assert.deepStrictEqual([...bot.realDebrid.torrents.keys()], ['B', 'C']);
 });
 
 test('refreshes Tinfoil with basic credentials in the header', async () => {

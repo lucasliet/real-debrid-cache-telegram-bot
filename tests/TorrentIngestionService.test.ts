@@ -36,6 +36,16 @@ test('adds a ROM-only torrent once per file, each copy with a single file select
 	);
 });
 
+test('adds a pkg/fpkg-only torrent once per file, like a ROM-only one', async () => {
+	const { api, service } = setup();
+	api.filesOfNextTorrents = [torrentFile(1, '/Game.pkg'), torrentFile(2, '/dlc/Update.PKG'), torrentFile(3, '/Backup.fpkg'), torrentFile(4, '/Zelda.nsp')];
+
+	const result = await service.ingest(MAGNET);
+
+	assert.deepStrictEqual(result.strategy, 'individual');
+	assert.deepStrictEqual(selectedPaths(api), [['/Game.pkg'], ['/dlc/Update.PKG'], ['/Backup.fpkg'], ['/Zelda.nsp']]);
+});
+
 test('adds any other torrent once, with every file selected', async () => {
 	const { api, service } = setup();
 	api.filesOfNextTorrents = [torrentFile(1, '/Movie.mkv'), torrentFile(2, '/Zelda.nsp')];

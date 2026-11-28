@@ -1,4 +1,4 @@
-import { SWITCH_ROM_EXTENSIONS } from '@/config/constants.ts';
+import { SINGLE_FILE_TORRENT_EXTENSIONS } from '@/config/constants.ts';
 import type { RealDebridClient } from '@/realdebrid/RealDebridClient.ts';
 import { type CreatedResource, FAILED_TORRENT_STATUSES, type TorrentFile, type TorrentInfo } from '@/realdebrid/types.ts';
 import { fileExtension } from '@/util/files.ts';
@@ -56,9 +56,10 @@ export interface TorrentIngestionOptions {
 }
 
 /**
- * Adds torrents to Real-Debrid. A torrent made only of Nintendo Switch ROMs is added once per file,
- * each copy with a single file selected, because Real-Debrid packs multi-file selections into RAR
- * archives that a Tinfoil shop cannot serve. Any other torrent is added once with every file selected.
+ * Adds torrents to Real-Debrid. A torrent made only of game packages (Nintendo Switch ROMs, `pkg` or `fpkg` files)
+ * is added once per file, each copy with a single file selected, because Real-Debrid packs multi-file
+ * selections into RAR archives that cannot be served directly (e.g. by a Tinfoil shop). Any other torrent
+ * is added once with every file selected.
  */
 export class TorrentIngestionService {
 	private readonly sleep: Sleep;
@@ -91,7 +92,7 @@ export class TorrentIngestionService {
 		const resolved = await this.discardUnlessPending(first.id, () => this.waitForFiles(first.id));
 		const files = resolved.files;
 
-		if (!files.every(isSwitchRom)) {
+		if (!files.every(isSingleFileTorrentContent)) {
 			await this.discardUnlessPending(first.id, () => this.realDebrid.selectFiles(first.id, 'all'));
 			return { strategy: 'bundle', torrent: await this.refreshed(resolved) };
 		}
@@ -198,6 +199,6 @@ export class TorrentIngestionService {
 	}
 }
 
-function isSwitchRom(file: TorrentFile): boolean {
-	return SWITCH_ROM_EXTENSIONS.has(fileExtension(file.path));
+function isSingleFileTorrentContent(file: TorrentFile): boolean {
+	return SINGLE_FILE_TORRENT_EXTENSIONS.has(fileExtension(file.path));
 }

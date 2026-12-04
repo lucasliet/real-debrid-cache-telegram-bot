@@ -1,6 +1,6 @@
 import { SINGLE_FILE_TORRENT_EXTENSIONS } from '@/config/constants.ts';
 import type { RealDebridClient } from '@/realdebrid/RealDebridClient.ts';
-import { type CreatedResource, FAILED_TORRENT_STATUSES, type TorrentFile, type TorrentInfo } from '@/realdebrid/types.ts';
+import { type CreatedResource, FAILED_TORRENT_STATUSES, type Torrent, type TorrentFile, type TorrentInfo } from '@/realdebrid/types.ts';
 import { fileExtension } from '@/util/files.ts';
 import { sleep as realSleep, type Sleep } from '@/util/sleep.ts';
 import { UserFacingError } from '@/util/UserFacingError.ts';
@@ -21,15 +21,25 @@ export type IngestionEvent =
 
 export type IngestionResult =
 	/** All files were selected in a single torrent. */
-	| { readonly strategy: 'bundle'; readonly torrent: TorrentInfo }
+	| {
+			readonly strategy: 'bundle';
+			readonly torrent: TorrentInfo;
+			/** The torrent itself when Real-Debrid already had it cached, so it is downloaded from the start. */
+			readonly ready: readonly Torrent[];
+	  }
 	/** Each file became its own torrent. */
 	| {
 			readonly strategy: 'individual';
+			/** Added torrents Real-Debrid already had cached, so they are downloaded from the start. */
+			readonly ready: readonly Torrent[];
 			readonly added: readonly TorrentFile[];
 			readonly failed: readonly FileFailure[];
 			/** Files not attempted because the time budget ran out. */
 			readonly skipped: readonly TorrentFile[];
 	  };
+
+/** Times the added torrents are read while waiting for Real-Debrid to mark the cached ones as downloaded. */
+const READY_CHECKS = 2;
 
 /** The torrent was accepted but Real-Debrid has not resolved its files yet (e.g. a magnet with few peers). */
 export class PendingTorrentError extends UserFacingError {
@@ -94,20 +104,23 @@ export class TorrentIngestionService {
 
 		if (!files.every(isSingleFileTorrentContent)) {
 			await this.discardUnlessPending(first.id, () => this.realDebrid.selectFiles(first.id, 'all'));
-			return { strategy: 'bundle', torrent: await this.refreshed(resolved) };
+			return { strategy: 'bundle', torrent: await this.refreshed(resolved), ready: await this.readyTorrents([first.id]) };
 		}
 
 		const added: TorrentFile[] = [];
+		const torrentIds: string[] = [];
 		const failed: FileFailure[] = [];
 		const total = files.length;
 
 		for (const [index, file] of files.entries()) {
-			if (this.now() >= deadline) return { strategy: 'individual', added, failed, skipped: files.slice(index) };
+			if (this.now() >= deadline) {
+				return { strategy: 'individual', added, failed, skipped: files.slice(index), ready: await this.readyTorrents(torrentIds) };
+			}
 
 			const position = index + 1;
 			await onEvent({ type: 'file-started', position, total, file });
 			try {
-				await this.addSingleFile(source, file, deadline, index === 0 ? first.id : undefined);
+				torrentIds.push(await this.addSingleFile(source, file, deadline, index === 0 ? first.id : undefined));
 				added.push(file);
 				await onEvent({ type: 'file-added', position, total, file });
 			} catch (error) {
@@ -117,7 +130,7 @@ export class TorrentIngestionService {
 			}
 		}
 
-		return { strategy: 'individual', added, failed, skipped: [] };
+		return { strategy: 'individual', added, failed, skipped: [], ready: await this.readyTorrents(torrentIds) };
 	}
 
 	/**
@@ -125,12 +138,14 @@ export class TorrentIngestionService {
 	 * so no torrent is left behind waiting for a file selection.
 	 * @param deadline - When the whole ingestion must stop waiting
 	 * @param existingTorrentId - Copy already added (and resolved) to reuse instead of adding a new one
+	 * @returns Id of the torrent holding the file
 	 */
-	private async addSingleFile(source: TorrentSource, file: TorrentFile, deadline: number, existingTorrentId?: string): Promise<void> {
+	private async addSingleFile(source: TorrentSource, file: TorrentFile, deadline: number, existingTorrentId?: string): Promise<string> {
 		const torrentId = existingTorrentId ?? (await this.add(source)).id;
 		try {
 			if (!existingTorrentId) await this.waitForFiles(torrentId, deadline);
 			await this.realDebrid.selectFiles(torrentId, [file.id]);
+			return torrentId;
 		} catch (error) {
 			// Unlike the first copy, an extra copy is always disposable: the file is simply reported as failed.
 			await this.discard(torrentId);
@@ -151,6 +166,27 @@ export class TorrentIngestionService {
 		} catch (error) {
 			console.warn(`[INGESTION] Could not refresh torrent ${known.id} after selecting its files:`, error);
 			return known;
+		}
+	}
+
+	/**
+	 * Find which of the torrents just added are already downloaded, which is what happens when Real-Debrid has them
+	 * cached. Real-Debrid may take a moment to say so after the selection, hence the second look. The torrents were
+	 * added either way, so a failure here only means none is reported as ready.
+	 */
+	private async readyTorrents(torrentIds: readonly string[]): Promise<Torrent[]> {
+		if (torrentIds.length === 0) return [];
+		const wanted = new Set(torrentIds);
+		try {
+			for (let check = 1; ; check++) {
+				const added = (await this.realDebrid.listAllTorrents()).filter((torrent) => wanted.has(torrent.id));
+				const ready = added.filter((torrent) => torrent.status === 'downloaded');
+				if (ready.length === added.length || check >= READY_CHECKS) return ready;
+				await this.sleep(this.pollIntervalMs);
+			}
+		} catch (error) {
+			console.warn('[INGESTION] Could not check whether the added torrents are already downloaded:', error);
+			return [];
 		}
 	}
 

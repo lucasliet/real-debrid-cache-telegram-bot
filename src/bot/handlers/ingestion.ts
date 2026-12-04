@@ -1,7 +1,7 @@
 import { Composer, type Context } from 'grammy';
 import type { BotDependencies } from '@/bot/createBot.ts';
 import { replySearch } from '@/bot/handlers/library.ts';
-import { downloadLinksButton, progressButton, removeTorrentButton } from '@/bot/handlers/listings.ts';
+import { downloadLinksButton, progressButton, removeTorrentButton, replyEntries, torrentEntry } from '@/bot/handlers/listings.ts';
 import { describeError, editHtml, replyHtml } from '@/bot/messaging.ts';
 import { escapeHtml } from '@/bot/views/html.ts';
 import { bundleSummary, IngestionProgressView, individualSummary } from '@/bot/views/ingestion.ts';
@@ -10,6 +10,8 @@ import { downloadTelegramFile } from '@/telegram/files.ts';
 
 /** Minimum spacing between edits of the progress message. */
 const MIN_PROGRESS_INTERVAL_MS = 2000;
+
+const READY_TITLE = '✅ Já disponível no cache do Real-Debrid';
 
 const MAGNET_PATTERN = /magnet:\?[^\s]+/i;
 
@@ -48,11 +50,19 @@ export function ingestionHandlers(dependencies: BotDependencies): Composer<Conte
 
 		// Reporting happens outside the try: a failure to deliver the summary is not a failed ingestion.
 		await updateStatus('✅ Processamento concluído.');
+		const { ready } = result;
 		if (result.strategy === 'bundle') {
-			await replyHtml(ctx, bundleSummary(result.torrent), downloadLinksButton(result.torrent.id, progressButton()));
+			if (ready.length === 0) await replyHtml(ctx, bundleSummary(result.torrent), downloadLinksButton(result.torrent.id, progressButton()));
 		} else {
-			await replyHtml(ctx, individualSummary(result, describeError), result.added.length > 0 ? progressButton() : undefined);
+			const complete = result.failed.length === 0 && result.skipped.length === 0;
+			const inProgress = result.added.length > ready.length;
+			// The summary still matters when something is left to follow or went wrong.
+			if (!complete || inProgress || ready.length === 0) {
+				await replyHtml(ctx, individualSummary(result, describeError), inProgress ? progressButton() : undefined);
+			}
 		}
+		// Torrents served from Real-Debrid's cache have no progress to follow: they come as a search would show them, ready to act on.
+		if (ready.length > 0) await replyEntries(ctx, READY_TITLE, ready.map(torrentEntry));
 	}
 
 	composer.on('message:document', async (ctx) => {

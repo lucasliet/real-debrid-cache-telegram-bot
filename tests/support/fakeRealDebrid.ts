@@ -22,6 +22,8 @@ export class FakeRealDebrid {
 	conversionPolls = 0;
 	/** Status reported for newly added torrents once resolved. */
 	statusOfNextTorrents: TorrentStatus = 'waiting_files_selection';
+	/** Makes selecting files finish the torrent at once, as Real-Debrid does for a torrent it has cached. */
+	cachedOnSelection = false;
 	/** Makes `GET /torrents/info` fail for torrents whose files were already selected. */
 	infoFailsAfterSelection = false;
 	/** When false, listings omit the `X-Total-Count` header. */
@@ -162,7 +164,8 @@ export class FakeRealDebrid {
 		if (this.refusesSelection.has(id)) return apiError(400, 'parameter_bad', 2);
 		const selected = new Set(files === 'all' ? torrent.files.map((file) => String(file.id)) : files.split(','));
 		for (const file of torrent.files) file.selected = selected.has(String(file.id)) ? 1 : 0;
-		torrent.status = 'downloading';
+		torrent.status = this.cachedOnSelection ? 'downloaded' : 'downloading';
+		if (this.cachedOnSelection) torrent.progress = 100;
 		return new Response(null, { status: 204 });
 	}
 }

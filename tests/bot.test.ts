@@ -452,6 +452,30 @@ test('after adding a torrent, following and downloading it are buttons', async (
 	assert.match(bot.texts().at(-1) ?? '', /Nenhum link disponível/, 'the torrent has not finished yet');
 });
 
+test('a torrent Real-Debrid already has cached comes as a search result, not with a progress to follow', async () => {
+	const bot = await startBot();
+	bot.realDebrid.filesOfNextTorrents = [torrentFile(1, '/Game.pkg')];
+	bot.realDebrid.cachedOnSelection = true;
+
+	await bot.sendText('magnet:?xt=urn:btih:abc');
+
+	assert.include(bot.texts().at(-1) ?? '', 'Já disponível no cache do Real-Debrid (1)');
+	assert.include(bot.texts().at(-1) ?? '', '✅ baixado');
+	assert.notInclude(bot.texts().join('\n'), 'cada um em seu próprio torrent');
+	assert.deepStrictEqual(bot.buttons(), ['🗑️ Deletar=x:rm:t:1:T1', '⬇️ Baixar=x:dl:t:1:T1']);
+});
+
+test('a cached torrent with every file selected also comes ready to act on', async () => {
+	const bot = await startBot();
+	bot.realDebrid.filesOfNextTorrents = [torrentFile(1, '/Movie.mkv')];
+	bot.realDebrid.cachedOnSelection = true;
+
+	await bot.sendText('magnet:?xt=urn:btih:abc');
+
+	assert.notInclude(bot.texts().join('\n'), 'Torrent adicionado');
+	assert.deepStrictEqual(bot.buttons(), ['🗑️ Deletar=x:rm:t:1:T1', '⬇️ Baixar=x:dl:t:1:T1']);
+});
+
 test('after adding a ROM pack, following it is a button', async () => {
 	const bot = await startBot();
 	bot.realDebrid.filesOfNextTorrents = [torrentFile(1, '/A.nsp'), torrentFile(2, '/B.nsp')];

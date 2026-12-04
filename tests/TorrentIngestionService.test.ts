@@ -57,6 +57,28 @@ test('adds any other torrent once, with every file selected', async () => {
 	assert.deepStrictEqual(api.requestsTo('POST', '/torrents/selectFiles')[0].body, 'files=all');
 });
 
+test('reports the added torrents Real-Debrid already had cached as ready', async () => {
+	const { api, service } = setup();
+	api.filesOfNextTorrents = [torrentFile(1, '/Zelda.nsp'), torrentFile(2, '/Mario.nsp')];
+	api.cachedOnSelection = true;
+
+	const result = await service.ingest(MAGNET);
+
+	assert.deepStrictEqual(
+		result.ready.map((torrent) => torrent.id),
+		['T1', 'T2'],
+	);
+});
+
+test('reports no torrent as ready while they are still downloading', async () => {
+	const { api, service } = setup();
+	api.filesOfNextTorrents = [torrentFile(1, '/Movie.mkv')];
+
+	const result = await service.ingest(MAGNET);
+
+	assert.deepStrictEqual(result.ready, []);
+});
+
 test('waits for the magnet conversion before reading the file list', async () => {
 	const { api, service } = setup();
 	api.filesOfNextTorrents = [torrentFile(1, '/Movie.mkv')];

@@ -1,4 +1,4 @@
-import { assert, test } from 'vitest';
+import { assert, test, vi } from 'vitest';
 import { COMMANDS } from '@/bot/commands.ts';
 import { startBot } from './support/botHarness.ts';
 import { torrentFile } from './support/fakeRealDebrid.ts';
@@ -206,6 +206,20 @@ test('reports Real-Debrid failures in plain language', async () => {
 	const bot = await startBot();
 	await bot.sendText('/delete_torrent missing');
 	assert.deepStrictEqual(bot.texts(), ['❌ Recurso não encontrado']);
+});
+
+test('logs the Real-Debrid request diagnostic when an update fails', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const bot = await startBot();
+		await bot.sendText('/delete_torrent missing');
+
+		assert.deepStrictEqual(bot.texts(), ['❌ Recurso não encontrado']);
+		const warnings = warn.mock.calls.map((args) => args.join(' '));
+		assert.isTrue(warnings.some((message) => message.includes('(DELETE /torrents/delete/missing -> HTTP 404, error_code 7, unknown_ressource)')));
+	} finally {
+		warn.mockRestore();
+	}
 });
 
 test('asks for the argument when a command comes without one', async () => {

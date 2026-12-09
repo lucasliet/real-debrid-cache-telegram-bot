@@ -1,4 +1,4 @@
-import { assert, test } from 'vitest';
+import { assert, test, vi } from 'vitest';
 import { RealDebridClient } from '@/realdebrid/RealDebridClient.ts';
 import { RealDebridError } from '@/realdebrid/RealDebridError.ts';
 import { FakeRealDebrid } from './support/fakeRealDebrid.ts';
@@ -135,4 +135,34 @@ test('spaces requests to stay under the rate limit', async () => {
 	clock += 1000;
 	await client.getUser();
 	assert.deepStrictEqual(sleeps, [250]);
+});
+
+test('records the failed request in the error diagnostic', async () => {
+	const error = await rejects(() => clientFor(new FakeRealDebrid().fetch).deleteTorrent('missing'), RealDebridError);
+	assert.deepStrictEqual(error.diagnostic, 'DELETE /torrents/delete/missing -> HTTP 404, error_code 7, unknown_ressource');
+	assert.deepStrictEqual(error.message, 'Recurso não encontrado');
+});
+
+test('records the failed request in the diagnostic even without a JSON body', async () => {
+	const error = await rejects(() => clientFor(() => Promise.resolve(new Response('<html>', { status: 502 }))).getUser(), RealDebridError);
+	assert.deepStrictEqual(error.diagnostic, 'GET /user -> HTTP 502');
+});
+
+test('logs each rate-limit retry with request, status and delay', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const sleeps: number[] = [];
+		let calls = 0;
+		const flaky: typeof fetch = () =>
+			Promise.resolve(++calls <= 2 ? Response.json({ error: 'too_many_requests', error_code: 34 }, { status: 429 }) : Response.json({ nb: 0, limit: 25 }));
+
+		await clientFor(flaky, sleeps).getActiveTorrentCount();
+
+		const messages = warn.mock.calls.map((args) => args.join(' '));
+		assert.strictEqual(messages.length, 2);
+		assert.include(messages[0], 'GET /torrents/activeCount rate-limited (HTTP 429), retry 1/3 in 2000ms');
+		assert.include(messages[1], 'GET /torrents/activeCount rate-limited (HTTP 429), retry 2/3 in 4000ms');
+	} finally {
+		warn.mockRestore();
+	}
 });

@@ -12,7 +12,8 @@ export const errorBoundary: MiddlewareFn<Context> = async (ctx, next) => {
 		await next();
 	} catch (error) {
 		const expected = error instanceof RealDebridError || error instanceof UserFacingError;
-		if (expected) console.warn(`[BOT] Update ${ctx.update.update_id} failed: ${error.message}`);
+		const detail = error instanceof RealDebridError ? ` (${error.diagnostic})` : '';
+		if (expected) console.warn(`[BOT] Update ${ctx.update.update_id} failed: ${error.message}${detail}`);
 		else console.error(`[BOT] Update ${ctx.update.update_id} failed unexpectedly:`, error);
 
 		try {

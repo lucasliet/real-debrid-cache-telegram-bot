@@ -52,11 +52,13 @@ export class RealDebridError extends Error {
 	 * @param status - HTTP status of the response
 	 * @param code - Numeric `error_code` from the body, when present
 	 * @param apiMessage - Raw `error` string from the body, when present
+	 * @param request - Method and path of the failed request, for logs
 	 */
 	constructor(
 		readonly status: number,
 		readonly code?: number,
 		readonly apiMessage?: string,
+		readonly request?: string,
 	) {
 		super(RealDebridError.describe(status, code, apiMessage));
 		this.name = 'RealDebridError';
@@ -65,6 +67,14 @@ export class RealDebridError extends Error {
 	/** Whether the request was refused for exceeding the rate limit and may be retried later. */
 	get isRateLimited(): boolean {
 		return this.status === 429 || (this.code !== undefined && RATE_LIMIT_CODES.has(this.code));
+	}
+
+	/** Request, HTTP status and raw API error, for logs only; never shown to the user. */
+	get diagnostic(): string {
+		const parts = [`${this.request ?? 'unknown request'} -> HTTP ${this.status}`];
+		if (this.code !== undefined) parts.push(`error_code ${this.code}`);
+		if (this.apiMessage) parts.push(this.apiMessage);
+		return parts.join(', ');
 	}
 
 	private static describe(status: number, code?: number, apiMessage?: string): string {

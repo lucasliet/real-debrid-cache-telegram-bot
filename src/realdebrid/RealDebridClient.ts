@@ -185,15 +185,18 @@ export class RealDebridClient {
 		const headers = new Headers({ Authorization: `Bearer ${this.token}` });
 		if (options.contentType) headers.set('Content-Type', options.contentType);
 		const body = options.form ? new URLSearchParams(options.form) : options.body;
+		const request = `${method} ${path}`;
 
 		for (let attempt = 0; ; attempt++) {
 			await this.throttle();
 			const response = await this.fetch(url, { method, headers, body });
 			if (response.ok) return response;
 
-			const error = await this.toError(response);
+			const error = await this.toError(response, request);
 			if (!error.isRateLimited || attempt >= this.maxRetries) throw error;
-			await this.sleep(this.backoffDelay(response, attempt));
+			const delay = this.backoffDelay(response, attempt);
+			console.warn(`[REALDEBRID] ${request} rate-limited (HTTP ${response.status}), retry ${attempt + 1}/${this.maxRetries} in ${delay}ms`);
+			await this.sleep(delay);
 		}
 	}
 
@@ -211,12 +214,12 @@ export class RealDebridClient {
 		return Math.min(delay, MAX_RETRY_DELAY_MS);
 	}
 
-	private async toError(response: Response): Promise<RealDebridError> {
+	private async toError(response: Response, request: string): Promise<RealDebridError> {
 		try {
 			const payload = (await response.json()) as { error?: string; error_code?: number };
-			return new RealDebridError(response.status, payload.error_code, payload.error);
+			return new RealDebridError(response.status, payload.error_code, payload.error, request);
 		} catch {
-			return new RealDebridError(response.status);
+			return new RealDebridError(response.status, undefined, undefined, request);
 		}
 	}
 }
